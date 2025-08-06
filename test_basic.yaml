@@ -1,0 +1,14 @@
+# == Basic Windsurf Test ==
+name: BasicTest
+engine: none
+timeout: 60
+
+trigger:
+  - manual
+
+steps:
+  - log: "🔍 Starting basic test..."
+  - set: testVar = "Hello World"
+  - log: "✅ Test variable: ${testVar}"
+  - log: "📊 Current time: ${new Date().toISOString()}"
+  - log: "🎯 Basic test completed successfully"

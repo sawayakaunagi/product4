@@ -1,0 +1,76 @@
+# == Mynavi 2027 Scraper – 二重取り防止版 ==
+name: Mynavi27_NoDuplicates
+engine: none            # LLM 呼び出しゼロ
+timeout: 900
+
+env:
+  SEARCH_URL: "https://job.mynavi.jp/27/pc/corpinfo/searchCorpListByGenCond/index/?cond=FW:/IC:2,4,5,6,7,8,9,10,11,12,13,14,16,18,20,63,64,67/LICM:1/OC:80,90,100,110,112,122/HR:28/func=PCTopQuickSearch"
+  GSHEET_ID: "11BbRxwnaxnkViASKFLC-pwad2sE3Up2l5yDOqbMZNs0"
+  SHEET_NAME: "メーカー営業兵庫"
+
+trigger:
+  - manual
+
+steps:
+  ##### 1) 既存キーを取得 #####################################################
+  - gsheets.get:
+      spreadsheetId: "${GSHEET_ID}"
+      sheetName: "${SHEET_NAME}"
+    as: existingRows                        # 2D 配列
+  - set: existingKeys = ${existingRows.slice(1).map(r => (
+        (r[0]||'').replace(/\s+/g,'').toLowerCase() + '|' +
+        (r[1]||'').replace(/\D/g,'')
+      ))}
+  - log: "📑 Loaded ${existingKeys.length} existing rows"
+
+  ##### 2) 検索結果ページを開く ################################################
+  - browser.open: "${SEARCH_URL}"
+  - browser.waitForSelector: "div#searchResultArea"
+
+  ##### 3) 企業カードを巡回 ####################################################
+  - loop:
+      condition: true
+      steps:
+        - set: cards = browser.querySelectorAll("div.boxSearchresultEach.corp")
+        - loop:
+            list: cards
+            as: card
+            steps:
+              - click: "${card.querySelector('a')}"
+              - browser.switchTo: newest
+              - browser.waitForSelector: "main, div#corpInfo", timeout=15000
+
+              # 情報抽出
+              - set: name     = browser.innerText("h1")
+              - set: phone    = browser.innerText("xpath=//th[contains(.,'電話')]/following-sibling::td[1]")
+              - set: industry = browser.innerText("xpath=//th[contains(.,'業種')]/following-sibling::td[1]")
+              - set: hires3y  = browser.innerText("xpath=//th[contains(.,'過去') and contains(.,'新卒')]/following-sibling::td[1]")
+
+              # ---------- 重複判定 ----------
+              - set: newKey = ${name.replace(/\s+/g,'').toLowerCase() + '|' + phone.replace(/\D/g,'')}
+              - if:
+                  condition: "${existingKeys.includes(newKey)}"
+                  steps:
+                    - log: "🔁 Skip duplicate: ${name}"
+              - else:
+                  steps:
+                    - gsheets.appendRow:
+                        spreadsheetId: "${GSHEET_ID}"
+                        sheetName: "${SHEET_NAME}"
+                        values: ["${name}","${phone}","${industry}","${hires3y}"]
+                        serviceAccountJson: "${GOOGLE_SERVICE_JSON}"
+                    - set: _push = ${existingKeys.push(newKey)}   # 実行中の重複も防止
+
+              - browser.closeTab
+              - browser.waitForSelector: "div#searchResultArea"
+
+        # 次ページへ
+        - if:
+            condition: browser.hasSelector("li.pagerNext:not(.isDisabled) a")
+            steps:
+              - click: "li.pagerNext:not(.isDisabled) a"
+              - browser.waitForSelector: "div#searchResultArea"
+        - else:
+            - break
+
+  - log: "✅ 完了：重複なしで Sheets に追記しました"

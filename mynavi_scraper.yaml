@@ -1,0 +1,56 @@
+# == Simple Mynavi Scraper with Rate-Limit Safe Engine ==
+# 貼った瞬間に Flask に頼らずローカル 8000 番で動作テスト可能
+# model の混雑を回避するため gemini-flash → o3-mini に自動フォールバック
+
+engine: gemini-2.0-flash
+retry_models: ["o3-mini"]
+timeout: 900            # 15 分で強制終了してハングを避ける
+
+env:
+  SEARCH_URL: "https://job.mynavi.jp/27/pc/corpinfo/searchCorpListByGenCond/index/?cond=FW:/IC:2,4,5,6,7,8,9,10,11,12,13,14,16,18,20,63,64,67/LICM:1/OC:80,90,100,110,112,122/HR:28/func=PCTopQuickSearch"
+  GSHEET_ID: "11BbRxwnaxnkViASKFLC-pwad2sE3Up2l5yDOqbMZNs0"           # ← あなたのシート ID
+  SHEET_NAME: "メーカー営業兵庫"
+  CSV_PATH: "./latest_utf8.csv"
+
+trigger:
+  - manual
+
+steps:
+  - browser.open: "${SEARCH_URL}"
+  - browser.waitForSelector: "div#searchResultArea"
+  - loop:
+      condition: true
+      steps:
+        - set: cards = browser.querySelectorAll("div.boxSearchresultEach.corp")
+        - loop:
+            list: cards
+            as: card
+            steps:
+              - click: "${card.querySelector('a')}"
+              - browser.switchTo: newest
+              - browser.waitForSelector: "main, div#corpInfo", timeout=15000
+              - set: name     = browser.innerText("h1")
+              - set: phone    = browser.innerText("xpath=//th[contains(.,'電話')]/following-sibling::td[1]")
+              - set: industry = browser.innerText("xpath=//th[contains(.,'業種')]/following-sibling::td[1]")
+              - set: hires3y  = browser.innerText("xpath=//th[contains(.,'過去') and contains(.,'新卒')]/following-sibling::td[1]")
+              - gsheets.appendRow:
+                  spreadsheetId: "${GSHEET_ID}"
+                  sheetName: "${SHEET_NAME}"
+                  values: ["${name||'N/A'}","${phone||'N/A'}","${industry||'N/A'}","${hires3y||'N/A'}"]
+                  serviceAccountJson: "${GOOGLE_SERVICE_JSON}"
+              - browser.closeTab
+              - browser.waitForSelector: "div#searchResultArea"
+        - if:
+            condition: browser.hasSelector("li.pagerNext:not(.isDisabled) a")
+            steps:
+              - click: "li.pagerNext:not(.isDisabled) a"
+              - browser.waitForSelector: "div#searchResultArea"
+        - else:
+            - break
+  - gsheets.export:
+      spreadsheetId: "${GSHEET_ID}"
+      sheetName: "${SHEET_NAME}"
+      csvPath: "${CSV_PATH}"
+      encoding: "utf-8-sig"
+      serviceAccountJson: "${GOOGLE_SERVICE_JSON}"
+  - log: "✅ 完了 — Sheets と ${CSV_PATH} を更新しました"

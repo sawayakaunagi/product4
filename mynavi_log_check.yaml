@@ -1,0 +1,32 @@
+# == Mynavi Scraper LOG-CHECK Wrapper ==
+# 1. 既存の mynavi_composite_key.yaml を呼び出して実行
+# 2. 実行ログ (stdout) を ./debug_log.txt に保存
+# 3. RAW/NORM 行と Skip / Write の集計を表示
+name: Mynavi_Log_Check
+engine: none
+timeout: 1200
+
+trigger:
+  - manual
+
+steps:
+  # 1️⃣ 既存 YAML をサブプロセス実行
+  - shell: |
+      windsurf run mynavi_composite_key.yaml \
+        | tee ./debug_log.txt
+
+  # 2️⃣ ログを解析して集計
+  - file.read: "./debug_log.txt"
+    as: logText
+
+  - set: rawCnt   = ${logText.match(/RAW\s*:/g)?.length || 0}
+  - set: skipCnt  = ${logText.match(/Skip duplicate/g)?.length || 0}
+  - set: writeCnt = ${logText.match(/gsheets.appendRow/g)?.length || 0}
+
+  - log: |
+      📊 LOG SUMMARY
+      ───────────────────────────────
+      RAW / NORM lines : ${rawCnt}
+      Skip duplicate   : ${skipCnt}
+      Write to sheet   : ${writeCnt}
+      Log file         : ./debug_log.txt

@@ -1,0 +1,20 @@
+# Web版Mynaviスクレイパーの依存関係
+# 既存のスクレイパー依存関係
+selenium==4.15.2
+webdriver-manager==4.0.1
+gspread==5.12.0
+google-auth==2.23.4
+google-auth-oauthlib==1.1.0
+google-auth-httplib2==0.1.1
+requests==2.31.0
+beautifulsoup4==4.12.2
+lxml==4.9.3
+python-dotenv==1.0.0
+
+# Web版追加依存関係
+Flask==3.0.0
+Flask-SocketIO==5.3.6
+python-socketio==5.10.0
+python-engineio>=4.8.0
+eventlet==0.33.3
+Werkzeug==3.0.1

@@ -1,0 +1,80 @@
+# == Mynavi 2027 Scraper – 重複チェック付き ==
+name: Mynavi27_NoDuplicate
+description: >
+  「メーカー×営業×兵庫」の企業をスクレイピングし、
+  すでに Google Sheets に存在しない会社だけを追加で書き込む。
+
+engine: none          # LLM を呼ばず rate-limit 0%
+timeout: 900
+
+env:
+  SEARCH_URL: "https://job.mynavi.jp/27/pc/corpinfo/searchCorpListByGenCond/index/?cond=FW:/IC:2,4,5,6,7,8,9,10,11,12,13,14,16,18,20,63,64,67/LICM:1/OC:80,90,100,110,112,122/HR:28/func=PCTopQuickSearch"
+  GSHEET_ID:  "11BbRxwnaxnkViASKFLC-pwad2sE3Up2l5yDOqbMZNs0"         # ← ここだけ書き換え
+  SHEET_NAME: "メーカー営業兵庫"
+  CSV_EXIST:  "./_existing.csv"               # 一時ファイル
+
+trigger:
+  - manual
+
+steps:
+  ##### 1) 既存会社名をメモリに読み込む #####################################
+  - gsheets.export:
+      spreadsheetId: "${GSHEET_ID}"
+      sheetName: "${SHEET_NAME}"
+      csvPath: "${CSV_EXIST}"
+      encoding: "utf-8-sig"
+      serviceAccountJson: "${GOOGLE_SERVICE_JSON}"
+  - file.read: "${CSV_EXIST}"          # 変数 existingCsv に入る
+    as: existingCsv
+  - set: existingNames = ${existingCsv.split('\n').slice(1).map(l => l.split(',')[0].trim()).filter(Boolean)}
+
+  ##### 2) 検索結果ページを開く ##############################################
+  - browser.open: "${SEARCH_URL}"
+  - browser.waitForSelector: "div#searchResultArea"
+
+  ##### 3) 企業カードを巡回 ###################################################
+  - loop:
+      condition: true
+      steps:
+        - set: cards = browser.querySelectorAll("div.boxSearchresultEach.corp")
+        - loop:
+            list: cards
+            as: card
+            steps:
+              - click: "${card.querySelector('a')}"
+              - browser.switchTo: newest
+              - browser.waitForSelector: "main, div#corpInfo", timeout=15000
+
+              # 会社情報抽出
+              - set: name     = browser.innerText("h1")
+              - set: phone    = browser.innerText("xpath=//th[contains(.,'電話')]/following-sibling::td[1]")
+              - set: industry = browser.innerText("xpath=//th[contains(.,'業種')]/following-sibling::td[1]")
+              - set: hires3y  = browser.innerText("xpath=//th[contains(.,'過去') and contains(.,'新卒')]/following-sibling::td[1]")
+
+              # ---------- 重複判定 ----------
+              - if:
+                  condition: "${existingNames.includes(name)}"
+                  steps:
+                    - log: "🔁 Skip duplicate: ${name}"
+              - else:
+                  steps:
+                    - gsheets.appendRow:
+                        spreadsheetId: "${GSHEET_ID}"
+                        sheetName: "${SHEET_NAME}"
+                        values: ["${name||'N/A'}","${phone||'N/A'}","${industry||'N/A'}","${hires3y||'N/A'}"]
+                        serviceAccountJson: "${GOOGLE_SERVICE_JSON}"
+                    - set: _push = ${existingNames.push(name)}   # 新規名をリストに追加
+
+              - browser.closeTab
+              - browser.waitForSelector: "div#searchResultArea"
+
+        # 次ページへ
+        - if:
+            condition: browser.hasSelector("li.pagerNext:not(.isDisabled) a")
+            steps:
+              - click: "li.pagerNext:not(.isDisabled) a"
+              - browser.waitForSelector: "div#searchResultArea"
+        - else:
+            - break
+
+  - log: "✅ 完了：重複なしで Sheets に追記しました"

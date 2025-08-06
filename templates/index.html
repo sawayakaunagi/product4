@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mynavi 2027 Web Scraper</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .main-container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            backdrop-filter: blur(10px);
+            margin: 2rem auto;
+            max-width: 800px;
+        }
+        .header {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            color: white;
+            padding: 2rem;
+            border-radius: 20px 20px 0 0;
+            text-align: center;
+        }
+        .form-section {
+            padding: 2rem;
+        }
+        .form-control {
+            border-radius: 10px;
+            border: 2px solid #e9ecef;
+            padding: 12px 16px;
+            transition: all 0.3s ease;
+        }
+        .form-control:focus {
+            border-color: #4facfe;
+            box-shadow: 0 0 0 0.2rem rgba(79, 172, 254, 0.25);
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 10px;
+            padding: 12px 30px;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        }
+        .progress-section {
+            display: none;
+            padding: 2rem;
+            background: #f8f9fa;
+            border-radius: 0 0 20px 20px;
+        }
+        .progress {
+            height: 20px;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .progress-bar {
+            background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            transition: width 0.3s ease;
+        }
+        .log-container {
+            background: #2d3748;
+            color: #e2e8f0;
+            border-radius: 10px;
+            padding: 1rem;
+            max-height: 300px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            margin-top: 1rem;
+        }
+        .results-section {
+            display: none;
+            padding: 2rem;
+            background: #f8f9fa;
+        }
+        .company-card {
+            background: white;
+            border-radius: 10px;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            transition: transform 0.2s ease;
+        }
+        .company-card:hover {
+            transform: translateY(-2px);
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        .status-running {
+            background: #fef3c7;
+            color: #92400e;
+        }
+        .status-completed {
+            background: #d1fae5;
+            color: #065f46;
+        }
+        .status-error {
+            background: #fee2e2;
+            color: #991b1b;
+        }
+        .icon-mynavi {
+            font-size: 2rem;
+            margin-bottom: 1rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="main-container">
+            <!-- Header -->
+            <div class="header">
+                <i class="fas fa-search icon-mynavi"></i>
+                <h1 class="mb-0">Mynavi 2027 Web Scraper</h1>
+                <p class="mb-0 mt-2">企業情報を簡単に抽出してGoogle Sheetsに保存</p>
+            </div>
+
+            <!-- Form Section -->
+            <div class="form-section">
+                <form id="scrapingForm">
+                    <div class="mb-4">
+                        <label for="searchUrl" class="form-label">
+                            <i class="fas fa-link me-2"></i>検索結果URL
+                        </label>
+                        <textarea 
+                            class="form-control" 
+                            id="searchUrl" 
+                            rows="3" 
+                            placeholder="Mynaviの検索結果URLをここに貼り付けてください&#10;例: https://job.mynavi.jp/27/pc/corpinfo/searchCorpListByGenCond/index/?cond=..."
+                            required></textarea>
+                        <div class="form-text">
+                            <i class="fas fa-info-circle me-1"></i>
+                            Mynaviで条件を設定して検索した後の結果ページのURLを貼り付けてください
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="companyCount" class="form-label">
+                            <i class="fas fa-building me-2"></i>取得する企業数
+                        </label>
+                        <input 
+                            type="number" 
+                            class="form-control" 
+                            id="companyCount" 
+                            min="1" 
+                            max="1000" 
+                            value="10" 
+                            required>
+                        <div class="form-text">
+                            <i class="fas fa-info-circle me-1"></i>
+                            1〜1000社まで指定可能です（推奨: 10〜50社）
+                        </div>
+                    </div>
+
+                    <div class="d-grid">
+                        <button type="submit" class="btn btn-primary btn-lg" id="startButton">
+                            <i class="fas fa-play me-2"></i>スクレイピング開始
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Progress Section -->
+            <div class="progress-section" id="progressSection">
+                <h5 class="mb-3">
+                    <span class="status-badge status-running" id="statusBadge">
+                        <i class="fas fa-spinner fa-spin me-1"></i>実行中
+                    </span>
+                </h5>
+                
+                <div class="progress mb-3">
+                    <div class="progress-bar" id="progressBar" role="progressbar" style="width: 0%">
+                        <span id="progressText">0%</span>
+                    </div>
+                </div>
+                
+                <div class="row mb-3">
+                    <div class="col-md-4">
+                        <strong>進捗:</strong> <span id="currentProgress">0/0</span>
+                    </div>
+                    <div class="col-md-8">
+                        <strong>状況:</strong> <span id="currentMessage">準備中...</span>
+                    </div>
+                </div>
+
+                <div class="log-container" id="logContainer">
+                    <div>ログを表示中...</div>
+                </div>
+            </div>
+
+            <!-- Results Section -->
+            <div class="results-section" id="resultsSection">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="mb-0">
+                        <span class="status-badge status-completed">
+                            <i class="fas fa-check me-1"></i>完了
+                        </span>
+                    </h5>
+                    <button class="btn btn-success" id="downloadBtn">
+                        <i class="fas fa-download me-2"></i>CSVダウンロード
+                    </button>
+                </div>
+                
+                <div class="alert alert-success">
+                    <i class="fas fa-check-circle me-2"></i>
+                    <strong id="resultCount">0</strong>社の企業情報を取得しました！
+                    データはGoogle Sheetsにも自動保存されています。
+                </div>
+
+                <div id="companyResults">
+                    <!-- 結果がここに表示されます -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.socket.io/4.5.0/socket.io.min.js"></script>
+    <script>
+        // WebSocket connection
+        const socket = io();
+        
+        // DOM elements
+        const form = document.getElementById('scrapingForm');
+        const progressSection = document.getElementById('progressSection');
+        const resultsSection = document.getElementById('resultsSection');
+        const startButton = document.getElementById('startButton');
+        const progressBar = document.getElementById('progressBar');
+        const progressText = document.getElementById('progressText');
+        const currentProgress = document.getElementById('currentProgress');
+        const currentMessage = document.getElementById('currentMessage');
+        const logContainer = document.getElementById('logContainer');
+        const statusBadge = document.getElementById('statusBadge');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const resultCount = document.getElementById('resultCount');
+        const companyResults = document.getElementById('companyResults');
+
+        // Form submission
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const searchUrl = document.getElementById('searchUrl').value.trim();
+            const companyCount = document.getElementById('companyCount').value;
+            
+            if (!searchUrl || !companyCount) {
+                alert('すべての項目を入力してください');
+                return;
+            }
+            
+            // Start scraping
+            try {
+                const response = await fetch('/api/start_scraping', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        search_url: searchUrl,
+                        company_count: companyCount
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    // Show progress section
+                    progressSection.style.display = 'block';
+                    resultsSection.style.display = 'none';
+                    startButton.disabled = true;
+                    startButton.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i>実行中...';
+                } else {
+                    alert('エラー: ' + result.error);
+                }
+            } catch (error) {
+                alert('通信エラーが発生しました: ' + error.message);
+            }
+        });
+
+        // WebSocket event handlers
+        socket.on('connected', (data) => {
+            console.log('WebSocket connected:', data.message);
+        });
+
+        socket.on('scraping_update', (data) => {
+            updateProgress(data);
+        });
+
+        socket.on('scraping_complete', (data) => {
+            updateProgress(data);
+            showResults(data.results);
+        });
+
+        socket.on('scraping_error', (data) => {
+            showError(data.error);
+        });
+
+        // Update progress display
+        function updateProgress(data) {
+            if (data.total_companies > 0) {
+                const percentage = Math.round((data.current_company / data.total_companies) * 100);
+                progressBar.style.width = percentage + '%';
+                progressText.textContent = percentage + '%';
+                currentProgress.textContent = `${data.current_company}/${data.total_companies}`;
+            }
+            
+            currentMessage.textContent = data.message || '処理中...';
+            
+            // Add to log
+            if (data.message) {
+                addLogMessage(data.message);
+            }
+        }
+
+        // Add log message
+        function addLogMessage(message) {
+            const logDiv = document.createElement('div');
+            logDiv.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logContainer.appendChild(logDiv);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+
+        // Show results
+        function showResults(results) {
+            progressSection.style.display = 'none';
+            resultsSection.style.display = 'block';
+            startButton.disabled = false;
+            startButton.innerHTML = '<i class="fas fa-play me-2"></i>スクレイピング開始';
+            
+            resultCount.textContent = results.length;
+            
+            // Display company cards
+            companyResults.innerHTML = '';
+            results.forEach((company, index) => {
+                const card = createCompanyCard(company, index + 1);
+                companyResults.appendChild(card);
+            });
+        }
+
+        // Create company card
+        function createCompanyCard(company, index) {
+            const card = document.createElement('div');
+            card.className = 'company-card';
+            card.innerHTML = `
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <h6 class="mb-0">${index}. ${company.company_name || 'N/A'}</h6>
+                    <small class="text-muted">取得完了</small>
+                </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <small class="text-muted">電話番号:</small><br>
+                        <span>${company.phone_number || 'N/A'}</span>
+                    </div>
+                    <div class="col-md-6">
+                        <small class="text-muted">業種:</small><br>
+                        <span>${company.industry || 'N/A'}</span>
+                    </div>
+                </div>
+                <div class="mt-2">
+                    <small class="text-muted">新卒採用実績:</small><br>
+                    <span class="text-truncate d-block">${company.new_graduate_hires || 'N/A'}</span>
+                </div>
+            `;
+            return card;
+        }
+
+        // Show error
+        function showError(error) {
+            statusBadge.className = 'status-badge status-error';
+            statusBadge.innerHTML = '<i class="fas fa-exclamation-triangle me-1"></i>エラー';
+            currentMessage.textContent = error;
+            startButton.disabled = false;
+            startButton.innerHTML = '<i class="fas fa-play me-2"></i>スクレイピング開始';
+            addLogMessage('エラー: ' + error);
+        }
+
+        // Download CSV
+        downloadBtn.addEventListener('click', () => {
+            window.location.href = '/api/download_csv';
+        });
+
+        // Auto-scroll log container
+        const observer = new MutationObserver(() => {
+            logContainer.scrollTop = logContainer.scrollHeight;
+        });
+        observer.observe(logContainer, { childList: true });
+    </script>
+</body>
+</html>

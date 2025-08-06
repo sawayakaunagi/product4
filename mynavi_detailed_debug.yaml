@@ -1,0 +1,126 @@
+# == Mynavi 2027 Scraper – 詳細デバッグログ版 ==
+name: Mynavi27_DetailedDebug
+engine: none
+timeout: 900
+
+env:
+  SEARCH_URL: "https://job.mynavi.jp/27/pc/corpinfo/searchCorpListByGenCond/index/?cond=FW:/IC:2,4,5,6,7,8,9,10,11,12,13,14,16,18,20,63,64,67/LICM:1/OC:80,90,100,110,112,122/HR:28/func=PCTopQuickSearch"
+  GSHEET_ID: "11BbRxwnaxnkViASKFLC-pwad2sE3Up2l5yDOqbMZNs0"
+  SHEET_NAME: "メーカー営業兵庫"
+
+trigger:
+  - manual
+
+steps:
+  ##### 1) 既存キーを取得 #####################################################
+  - log: "🔍 Step 1: Loading existing data from Google Sheets..."
+  - gsheets.get:
+      spreadsheetId: "${GSHEET_ID}"
+      sheetName: "${SHEET_NAME}"
+      serviceAccountJson: "${GOOGLE_SERVICE_JSON}"
+    as: existingRows
+  
+  - log: "📊 Raw existing rows count: ${existingRows.length}"
+  - log: "📋 First few rows: ${JSON.stringify(existingRows.slice(0, 3))}"
+  
+  - set: existingKeys = ${existingRows.slice(1).map(r => {
+      const rawName = r[0] || '';
+      const rawPhone = r[1] || '';
+      const normName = rawName.replace(/[（）()]/g,'').replace(/株式会社|（株）|\(株\)/g,'').replace(/\s+/g,'').toLowerCase();
+      const normPhone = rawPhone.replace(/[^0-9]/g,'');
+      return normName + '|' + normPhone;
+    })}
+  
+  - log: "🔑 Generated ${existingKeys.length} existing keys"
+  - log: "🔍 Sample existing keys: ${JSON.stringify(existingKeys.slice(0, 5))}"
+
+  ##### 2) 検索結果ページを開く ################################################
+  - log: "🌐 Step 2: Opening search results page..."
+  - browser.open: "${SEARCH_URL}"
+  - browser.waitForSelector: "div#searchResultArea", timeout=30000
+
+  ##### 3) 企業カードを巡回 ####################################################
+  - log: "🔄 Step 3: Starting company card processing..."
+  - set: processedCount = 0
+  - set: skippedCount = 0
+  - set: addedCount = 0
+  
+  - loop:
+      condition: true
+      steps:
+        - set: cards = browser.querySelectorAll("div.boxSearchresultEach.corp")
+        - log: "📦 Found ${cards.length} company cards on current page"
+        
+        - loop:
+            list: cards
+            as: card
+            steps:
+              - set: processedCount = ${processedCount + 1}
+              - log: "🏢 Processing company ${processedCount}..."
+              
+              - click: "${card.querySelector('a')}"
+              - browser.switchTo: newest
+              - browser.waitForSelector: "main, div#corpInfo", timeout=15000
+
+              # 情報抽出
+              - set: name = browser.innerText("h1")
+              - set: phone = browser.innerText("xpath=//th[contains(.,'電話')]/following-sibling::td[1]")
+              - set: industry = browser.innerText("xpath=//th[contains(.,'業種')]/following-sibling::td[1]")
+              - set: hires3y = browser.innerText("xpath=//th[contains(.,'過去') and contains(.,'新卒')]/following-sibling::td[1]")
+
+              # 正規化処理
+              - set: normName = ${name.replace(/[（）()]/g,'').replace(/株式会社|（株）|\(株\)/g,'').replace(/\s+/g,'').toLowerCase()}
+              - set: normPhone = ${phone.replace(/[^0-9]/g,'')}
+              - set: newKey = ${normName + '|' + normPhone}
+
+              # 詳細ログ出力
+              - log: "RAW  : ${name} | ${phone}"
+              - log: "NORM : ${newKey}"
+
+              # 重複判定
+              - if:
+                  condition: "${existingKeys.includes(newKey)}"
+                  steps:
+                    - log: "🔁 Skip duplicate: ${name} (key: ${newKey})"
+                    - set: skippedCount = ${skippedCount + 1}
+              - else:
+                  steps:
+                    - log: "✅ Adding new company: ${name}"
+                    - gsheets.appendRow:
+                        spreadsheetId: "${GSHEET_ID}"
+                        sheetName: "${SHEET_NAME}"
+                        values: ["${name}","${phone}","${industry}","${hires3y}"]
+                        serviceAccountJson: "${GOOGLE_SERVICE_JSON}"
+                    - set: _push = ${existingKeys.push(newKey)}
+                    - set: addedCount = ${addedCount + 1}
+
+              - browser.closeTab
+              - browser.waitForSelector: "div#searchResultArea"
+              
+              # 5社処理したら一旦停止（デバッグ用）
+              - if:
+                  condition: "${processedCount >= 5}"
+                  steps:
+                    - log: "⏸️ Debug limit reached (5 companies processed)"
+                    - break
+
+        # 次ページへ（デバッグ用に1ページのみ）
+        - log: "📄 Checking for next page..."
+        - if:
+            condition: browser.hasSelector("li.pagerNext:not(.isDisabled) a")
+            steps:
+              - log: "➡️ Next page available, but stopping for debug"
+              - break
+        - else:
+            - log: "🏁 No more pages available"
+            - break
+
+  # 最終統計
+  - log: |
+      📊 FINAL SUMMARY
+      ───────────────────────────────
+      Total processed  : ${processedCount}
+      Skipped (dupes)  : ${skippedCount}
+      Added to sheet   : ${addedCount}
+      Existing keys    : ${existingKeys.length}
+      ───────────────────────────────
